@@ -107,8 +107,9 @@ git clone https://github.com/Bambushu/ComfyUI-MacH3-Metal ~/ComfyUI/custom_nodes
 ```
 
 Start ComfyUI as usual. The loader finds the engine at `~/h3c` and the
-weights at `~/h3c/MiniMax-H3`. Point it elsewhere with the node's two fields
-or with `H3C_DIR` and `H3C_MODEL_DIR`. The first generation builds the int8
+weights at `~/h3c/MiniMax-H3`. For another engine folder, start ComfyUI with
+`H3C_DIR` set; the engine is native code, so a workflow can't pick it. Weights
+elsewhere: `H3C_MODEL_DIR` or the node's `model_dir`. The first generation builds the int8
 transformer cache at `~/Library/Caches/h3c/dit` (18 GB, once).
 
 The pack needs nothing beyond ComfyUI's own Python packages.

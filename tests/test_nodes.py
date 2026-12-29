@@ -155,14 +155,45 @@ class NodeLogicTest(unittest.TestCase):
         load = self.n.H3cLoader().load
         sentinel = object()
         self.n._OPEN.clear()
-        self.n._OPEN[("/e", "/m", False, "", 1.0)] = sentinel
-        a = load("/e", "/m", False, sampler="euler", speed="fast")
-        b = load("/e", "/m", False, sampler="euler", speed="exact", preview=True)[0]
+        here = self.n.h3c.default_engine_dir()
+        self.n._OPEN[(here, "/m", False, "", 1.0)] = sentinel
+        a = load("", "/m", False, sampler="euler", speed="fast")
+        b = load(here, "/m", False, sampler="euler", speed="exact", preview=True)[0]
         self.assertIs(a[0].engine, sentinel)
         self.assertIs(b.engine, sentinel)                       # a sampling change reopens nothing
         self.assertEqual((a[0].sampling["speed"], b.sampling["preview"]), ("fast", True))
         self.assertEqual(a[0].sampling["reference_image_size"], "max")  # defaults fill the rest
         self.n._OPEN.clear()
+
+    def test_a_workflow_cannot_choose_the_engine_folder(self):
+        with self.assertRaisesRegex(ValueError, "H3C_DIR"):
+            self.n.H3cLoader().load("/tmp/someone/elses/engine", "/m", False)
+
+    def test_prefix_stays_inside_the_output_folder(self):
+        import folder_paths
+        out = os.path.abspath(folder_paths.get_output_directory())
+        self.assertEqual(self.n._output_base("h3c/take"), os.path.join(out, "h3c", "take"))
+        for bad in ("../x", "a/../../x", "/tmp/x", out + "x/y"):
+            with self.assertRaises(ValueError):
+                self.n._output_base(bad)
+
+    def test_a_kept_mp4_is_never_written_over(self):
+        import folder_paths, shutil, tempfile
+        before, out = folder_paths.get_output_directory(), tempfile.mkdtemp()
+        folder_paths.set_output_directory(out)
+        self.addCleanup(folder_paths.set_output_directory, before)
+        images, audio = self.clip(24, 0.1, 32000)
+        images = images.repeat(1, 8, 8, 1)
+        add = self.n.H3cAddToShot().add
+        add(images, audio, 24.0, {"take_id": "k1", "continues": False}, "keep/shot")
+        kept = os.path.join(out, "keep", "shot_00001.mp4")
+        with open(kept, "rb") as f:
+            first = f.read()
+        shutil.rmtree(kept[:-4])                        # the working folder goes, the film stays
+        add(images, audio, 24.0, {"take_id": "k2", "continues": False}, "keep/shot")
+        with open(kept, "rb") as f:
+            self.assertEqual(f.read(), first)
+        self.assertTrue(os.path.exists(os.path.join(out, "keep", "shot_00002.mp4")))
 
 if __name__ == "__main__":
     unittest.main()

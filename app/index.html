@@ -282,7 +282,7 @@ async function go(cont) {
 }
 $('new').onclick = () => go(false);
 $('cont').onclick = () => go(true);
-$('stop').onclick = () => fetch('/api/cancel', { method: 'POST' });
+$('stop').onclick = () => fetch('/api/cancel', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
 const esc = x => String(x ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const minutes = s => `${Math.round(s / 6) / 10} min`;
 async function poll() {

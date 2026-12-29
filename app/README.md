@@ -25,8 +25,10 @@ the previous take's context file (an output asset) to the next job.
 
 ## Run it
 
+Needs Python 3.10 or newer (macOS's own `python3` is 3.9): `brew install python@3.12`.
+
 ```bash
-cd app && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cd app && python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
 ```bash

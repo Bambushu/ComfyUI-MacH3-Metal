@@ -33,6 +33,7 @@ WORK = Path(os.environ.get("MACH3_APP_DIR", HERE / "session"))
 GRAPH = json.loads((HERE / "workflows" / "take_api.json").read_text())
 IDS, TEMPLATE = GRAPH["ids"], GRAPH["api"]
 FFMPEG = os.environ.get("H3_FFMPEG") or shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
+FFPROBE = str(Path(FFMPEG).with_name("ffprobe"))  # by name: the folder may be called ffmpeg too
 
 
 def spoken_line(prompt: str) -> str:
@@ -209,7 +210,7 @@ class MacH3App:
         for i, t in enumerate(self.takes):
             path = self.dir / t["video"]
             frames = int(subprocess.run(
-                [FFMPEG.replace("ffmpeg", "ffprobe"), "-v", "error", "-select_streams", "v:0",
+                [FFPROBE, "-v", "error", "-select_streams", "v:0",
                  "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0",
                  str(path)], check=True, capture_output=True, text=True).stdout.strip())
             secs = frames / 24
@@ -266,7 +267,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 left -= len(chunk)
 
+    def _own_page(self) -> bool:
+        """Only this app's own page may talk to it. Any website open in the browser can send
+        requests to 127.0.0.1, or point its own name at it."""
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin")
+        return host.rsplit(":", 1)[0] in ("127.0.0.1", "localhost") and origin in (None, f"http://{host}")
+
     def do_GET(self) -> None:
+        if not self._own_page():
+            return self._send(403, b"forbidden", "text/plain")
         if self.path == "/":
             self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/api/state":
@@ -281,6 +291,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self) -> None:
+        # A form or a plain fetch from another site cannot send this type without asking first.
+        if not self._own_page() or self.headers.get_content_type() != "application/json":
+            return self._send(403, b'{"error":"only the app\'s own page can do this"}', "application/json")
         if self.path == "/api/cancel":
             job = APP.job
             if job is not None:

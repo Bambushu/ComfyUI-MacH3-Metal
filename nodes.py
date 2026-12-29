@@ -48,6 +48,15 @@ def _work_dir(sub: str = "h3c") -> str:
     return path
 
 
+def _output_base(filename_prefix: str) -> str:
+    """<output>/<prefix>. A workflow brings its own prefix, so it may not climb out of output/."""
+    out = os.path.abspath(folder_paths.get_output_directory())
+    base = os.path.abspath(os.path.join(out, filename_prefix))
+    if not base.startswith(os.path.join(out, "")):
+        raise ValueError(f"h3c: filename_prefix {filename_prefix!r} points outside ComfyUI's output folder")
+    return base
+
+
 def _stamp() -> str:
     return time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
 
@@ -149,8 +158,9 @@ class H3cLoader:
     def INPUT_TYPES(cls):
         return {"required": {
             "engine_dir": ("STRING", {"default": "", "tooltip":
-                "Folder with libh3.dylib and h3_shaders.metal (an h3.c checkout after "
-                "`make libh3.dylib`). Empty = $H3C_DIR or ~/h3c."}),
+                "Leave empty: the engine is $H3C_DIR, else ~/h3c (an h3.c checkout after "
+                "`make libh3.dylib`). It runs as native code, so a workflow cannot point "
+                "at another folder; set H3C_DIR before starting ComfyUI instead."}),
             "model_dir": ("STRING", {"default": "", "tooltip":
                 "MiniMax-H3 weights folder with FL2VA/ and Ref2VA/. Empty = $H3C_MODEL_DIR, "
                 "else <engine_dir>/MiniMax-H3."}),
@@ -176,7 +186,11 @@ class H3cLoader:
     DESCRIPTION = "Open the h3.c engine. Reads model metadata only; weights map per generation."
 
     def load(self, engine_dir, model_dir, keep_resident, lora="", lora_scale=1.0, **sampling):
-        engine_dir = engine_dir.strip() or h3c.default_engine_dir()
+        wanted, engine_dir = engine_dir.strip(), h3c.default_engine_dir()
+        if wanted and os.path.realpath(os.path.expanduser(wanted)) != os.path.realpath(engine_dir):
+            raise ValueError(f"h3c: engine_dir {wanted!r} is not this Mac's engine folder ({engine_dir}). "
+                             f"Empty the field, or start ComfyUI with H3C_DIR set to that folder if "
+                             f"you built the engine there yourself.")
         model_dir = model_dir.strip() or h3c.default_model_dir(os.path.expanduser(engine_dir))
         key = (engine_dir, model_dir, keep_resident, lora.strip(), lora_scale)
         if key not in _OPEN:  # a sampling change keeps the open (maybe resident) engine
@@ -325,7 +339,7 @@ def _last_take_context(filename_prefix: str) -> dict:
     if filename_prefix in _LAST_TAKES:
         return dict(_LAST_TAKES[filename_prefix])
     # After a restart: the newest context file this prefix saved, and its size.
-    pattern = os.path.join(folder_paths.get_output_directory(), f"{filename_prefix}_ctx_*.h3ctx")
+    pattern = f"{_output_base(filename_prefix)}_ctx_*.h3ctx"
     found = sorted(glob.glob(pattern), key=os.path.getmtime)
     if not found:
         raise ValueError("h3c: there is no take to continue yet. Run one with Continue off "
@@ -450,12 +464,11 @@ class H3cGenerate:
         comfy.model_management.soft_empty_cache()
 
         stamp = _stamp()
-        out_dir = folder_paths.get_output_directory()
         context_path = None
         if save_context:
             # "_ctx_" keeps SaveVideo's counter scan (which parses the digits after
             # "<prefix>_") from reading the seed as a file counter.
-            context_path = os.path.join(out_dir, f"{filename_prefix}_ctx_{seed}_{stamp}.h3ctx")
+            context_path = f"{_output_base(filename_prefix)}_ctx_{seed}_{stamp}.h3ctx"
             os.makedirs(os.path.dirname(context_path), exist_ok=True)
         mp4 = os.path.join(_work_dir(), f"take-{seed}-{stamp}.mp4")
 
@@ -662,7 +675,7 @@ _SHOTS: dict = {}  # filename_prefix -> the shot being built: {"dir", "format", 
 
 def _load_shot(filename_prefix: str):
     """The newest shot on disk for this prefix (after a restart)."""
-    base = os.path.join(folder_paths.get_output_directory(), filename_prefix)
+    base = _output_base(filename_prefix)
     for folder in sorted(glob.glob(base + "_[0-9][0-9][0-9][0-9][0-9]"), reverse=True):
         try:
             with open(os.path.join(folder, "shot.json")) as f:
@@ -716,10 +729,10 @@ class H3cAddToShot:
                              f"continues ({shot['format']['width']}x{shot['format']['height']}, "
                              f"{shot['format']['fps']} fps)")
         if not appending:
-            base = os.path.join(folder_paths.get_output_directory(), filename_prefix)
+            base = _output_base(filename_prefix)
             os.makedirs(os.path.dirname(base), exist_ok=True)
-            n = 1
-            while os.path.exists(f"{base}_{n:05}"):
+            n = 1  # the folder or the finished mp4: someone may keep only the mp4
+            while os.path.exists(f"{base}_{n:05}") or os.path.exists(f"{base}_{n:05}.mp4"):
                 n += 1
             shot = {"dir": f"{base}_{n:05}", "format": fmt, "takes": []}
             os.makedirs(shot["dir"])
